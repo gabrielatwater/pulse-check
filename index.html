@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The browser itself blocks every network request this page could try to make. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#24070d">
+<meta name="robots" content="noindex">
+<meta name="description" content="Measure your pulse with your phone's back camera. Nothing leaves your phone.">
+<title>Pulse Check</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2324070d'/%3E%3Cpath d='M3 17h7l3-9 5 16 3-7h8' fill='none' stroke='%23ff6a5b' stroke-width='2.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#24070d; --panel:#35101a; --line:#5c2330; --ink:#ffece8; --soft:#dba9a7;
+  --pulse:#ff6a5b; --ok:#8fe3b0; --warn:#ffcb6b; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--ink);font:400 17px/1.45 -apple-system,system-ui,sans-serif}
+main{min-height:100vh;min-height:100dvh;max-width:480px;margin:0 auto;display:flex;flex-direction:column;gap:18px;
+  padding:calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 16px)}
+header{display:flex;align-items:center;justify-content:space-between;min-height:56px}
+h1{font:600 20px/1.2 ui-rounded,-apple-system,system-ui,sans-serif;margin:0}
+#cam{width:56px;height:56px;border-radius:50%;object-fit:cover;background:var(--panel);border:2px solid var(--line)}
+.reading{display:flex;align-items:baseline;gap:10px}
+#bpm{font:600 112px/1 ui-rounded,-apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.03em;min-width:1.2em}
+#bpm.empty{color:var(--line)}
+.unit{font-size:20px;color:var(--soft)}
+#wave{display:block;width:calc(100% + 40px);margin:0 -20px;height:130px}
+#status{min-height:78px}
+#statusTitle{font-weight:600;font-size:20px;margin:0}
+#statusHint{margin:2px 0 0;color:var(--soft)}
+#hold{height:6px;border-radius:3px;background:var(--panel);overflow:hidden}
+#hold i{display:block;height:100%;width:100%;background:var(--pulse);transform:scaleX(0);transform-origin:left}
+.quality{display:flex;align-items:center;justify-content:space-between}
+.quality b{font-weight:600}
+.bars{display:inline-flex;align-items:flex-end;gap:4px;height:22px;margin-left:10px;vertical-align:-3px}
+.bars i{width:7px;border-radius:2px;background:var(--line)}
+.bars i:nth-child(1){height:7px}.bars i:nth-child(2){height:12px}.bars i:nth-child(3){height:17px}.bars i:nth-child(4){height:22px}
+.bars[data-n="1"] i:nth-child(-n+1),.bars[data-n="2"] i:nth-child(-n+2){background:var(--warn)}
+.bars[data-n="3"] i:nth-child(-n+3),.bars[data-n="4"] i{background:var(--ok)}
+#light{margin:0;padding:12px 14px;border-radius:10px;background:var(--panel);color:var(--warn)}
+#go{appearance:none;border:0;border-radius:16px;min-height:60px;width:100%;margin-top:auto;flex-shrink:0;
+  position:sticky;bottom:calc(env(safe-area-inset-bottom) + 12px);box-shadow:0 0 0 10px var(--bg);
+  background:var(--pulse);color:#24070d;font:600 20px/1 ui-rounded,-apple-system,system-ui,sans-serif;touch-action:manipulation}
+#go.running{background:var(--panel);color:var(--ink)}
+#go:disabled{opacity:.6}
+#go:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+footer{color:var(--soft);font-size:14px}
+footer p{margin:0 0 8px}
+summary{padding:8px 0;cursor:pointer}
+#details{font:13px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pulse Check</h1>
+    <video id="cam" playsinline muted autoplay aria-label="Back camera preview"></video>
+  </header>
+  <p id="light" hidden>Safari can't turn on the flash. Point the camera at a bright light, with your finger over it.</p>
+
+  <div class="reading"><span id="bpm" class="empty">--</span><span class="unit">BPM</span></div>
+  <canvas id="wave" role="img" aria-label="Live pulse wave"></canvas>
+  <div id="hold" aria-hidden="true"><i></i></div>
+
+  <div id="status" role="status">
+    <p id="statusTitle">Ready when you are</p>
+    <p id="statusHint">Tap Start, then rest a fingertip lightly over the back camera and flash.</p>
+  </div>
+
+  <div class="quality"><span>Signal quality</span><span><b id="qWord">None</b><span class="bars" id="qBars" data-n="0" aria-hidden="true"><i></i><i></i><i></i><i></i></span></span></div>
+
+  <button id="go" type="button">Start</button>
+
+  <footer>
+    <p><strong>Not a medical device.</strong> For curiosity only. Don't use it to diagnose, monitor or treat anything. If you feel unwell, contact a doctor or emergency services.</p>
+    <p>Everything runs on your phone. No video is recorded, saved or uploaded. The flash can get warm, so lift your finger if it feels hot.</p>
+    <details><summary>Technical readings</summary><p id="details">Start a measurement to see readings.</p></details>
+  </footer>
+</main>
+
+<script id="dsp">
+/* Signal processing. No page access in here, so test/test.js can run it as is. */
+const PulseDSP = (() => {
+  const FS = 30, MIN_BPM = 40, MAX_BPM = 200;
+  const WINDOW_S = 10, MIN_DATA_S = 4, STABLE_S = 10, GOOD = 0.5;
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
+  const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+  // Frames arrive unevenly. Put them on an even grid using their real timestamps.
+  function resample(samples, key) {
+    const t0 = samples[0].t, n = Math.floor((samples[samples.length - 1].t - t0) * FS) + 1;
+    const out = new Float64Array(n);
+    for (let i = 0, j = 0; i < n; i++) {
+      const t = t0 + i / FS;
+      while (j < samples.length - 2 && samples[j + 1].t < t) j++;
+      const a = samples[j], b = samples[j + 1], f = clamp((t - a.t) / (b.t - a.t), 0, 1);
+      out[i] = a[key] + (b[key] - a[key]) * f;
+    }
+    return out;
+  }
+
+  function biquad(type, fc) { // 2nd order Butterworth
+    const w = 2 * Math.PI * fc / FS, c = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al;
+    const k = type === 'low' ? (1 - c) / 2 : (1 + c) / 2;
+    return [k / a0, (type === 'low' ? 2 * k : -2 * k) / a0, k / a0, -2 * c / a0, (1 - al) / a0];
+  }
+  // Cutoffs sit just outside 40-200 BPM so rates at the edges aren't weakened.
+  const HP = biquad('high', MIN_BPM / 60 * 0.9), LP = biquad('low', MAX_BPM / 60 * 1.1);
+  function run([b0, b1, b2, a1, a2], x) {
+    const y = new Float64Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      y[i] = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = y[i];
+    }
+    return y;
+  }
+  // Forward and backward, so beats aren't shifted in time.
+  function bandpass(raw) {
+    const n = raw.length, m = mean(raw) || 1, x = new Float64Array(n);
+    let sxy = 0, sxx = 0;
+    for (let i = 0; i < n; i++) { const d = i - (n - 1) / 2; sxy += d * raw[i]; sxx += d * d; }
+    const slope = sxy / sxx;
+    // Minus sign: more blood means less light, so a beat should point up.
+    for (let i = 0; i < n; i++) x[i] = -(raw[i] - m - slope * (i - (n - 1) / 2)) / m;
+    const p = Math.min(n - 1, 2 * FS), y = new Float64Array(n + 2 * p);
+    for (let i = 0; i < p; i++) { y[i] = 2 * x[0] - x[p - i]; y[n + p + i] = 2 * x[n - 1] - x[n - 2 - i]; }
+    y.set(x, p);
+    let z = run(LP, run(HP, y)).reverse();
+    z = run(LP, run(HP, z)).reverse();
+    return z.slice(p, p + n);
+  }
+
+  function correlation(x, lag) {
+    let ab = 0, aa = 0, bb = 0;
+    for (let i = lag; i < x.length; i++) { ab += x[i] * x[i - lag]; aa += x[i] ** 2; bb += x[i - lag] ** 2; }
+    return ab / (Math.sqrt(aa * bb) || 1);
+  }
+  const vertex = (a, b, c) => { const d = a - 2 * b + c; return d ? clamp((a - c) / (2 * d), -0.5, 0.5) : 0; };
+
+  function findPeriod(x) {
+    const lo = Math.floor(FS * 60 / MAX_BPM) - 1, hi = Math.min(Math.ceil(FS * 60 / MIN_BPM) + 1, x.length >> 1);
+    const c = []; for (let l = lo; l <= hi; l++) c.push(correlation(x, l));
+    const peaks = [];
+    for (let i = 1; i < c.length - 1; i++) if (c[i] > c[i - 1] && c[i] >= c[i + 1]) peaks.push({ r: c[i], lag: lo + i + vertex(c[i - 1], c[i], c[i + 1]) });
+    if (!peaks.length) return null;
+    const best = Math.max(...peaks.map(p => p.r));
+    return best > 0 ? peaks.find(p => p.r >= 0.85 * best) : null; // shortest, so we don't report half the rate
+  }
+
+  function findBeats(x, period) {
+    const gap = 0.6 * period, floor = 0.35 * [...x].sort((a, b) => a - b)[Math.floor(x.length * 0.95)], beats = [];
+    for (let i = 1; i < x.length - 1; i++) {
+      if (!(x[i] > x[i - 1] && x[i] >= x[i + 1] && x[i] > floor)) continue;
+      const p = { i: i + vertex(x[i - 1], x[i], x[i + 1]), h: x[i] }, last = beats[beats.length - 1];
+      if (last && p.i - last.i < gap) { if (p.h > last.h) beats[beats.length - 1] = p; } else beats.push(p);
+    }
+    return beats;
+  }
+
+  function analyzeChannel(samples, key) {
+    const wave = bandpass(resample(samples, key)), none = { wave, beats: [], bpm: null, quality: 0, r: 0, amp: 0 };
+    const amp = Math.sqrt(mean(wave.map(v => v * v)));
+    none.amp = amp;
+    if (!(amp > 0.0002)) return none; // flat: too weak, or the channel is maxed out
+    const p = findPeriod(wave); if (!p) return none;
+    const beats = findBeats(wave, p.lag), gaps = beats.slice(1).map((b, i) => (b.i - beats[i].i) / FS);
+    if (gaps.length < 2) return { ...none, r: p.r };
+    const m = median(gaps), ok = gaps.filter(g => Math.abs(g - m) < 0.25 * m), avg = mean(ok), bpm = 60 / avg;
+    const spread = Math.sqrt(mean(gaps.map(g => (g - avg) ** 2))) / avg;
+    let q = clamp((p.r - 0.4) / 0.5, 0, 1) * clamp(1 - (spread - 0.1 - 0.015 / avg) / 0.2, 0, 1); // 0.015 s allows for frame timing blur
+    if (Math.abs(bpm - 60 * FS / p.lag) > 0.12 * bpm) q *= 0.4; // the two methods disagree
+    if (bpm < MIN_BPM || bpm > MAX_BPM) q = 0;
+    return { wave, beats, bpm, quality: q, r: p.r, amp };
+  }
+
+  // Average colour, plus a 4x4 brightness map used to spot movement.
+  function readFrame(px, w, h) {
+    let r = 0, g = 0, b = 0; const grid = new Float64Array(16);
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+      r += px[i]; g += px[i + 1]; b += px[i + 2];
+      grid[(y * 4 / h | 0) * 4 + (x * 4 / w | 0)] += px[i + 1];
+    }
+    const n = w * h; r /= n; g /= n; b /= n;
+    for (let i = 0; i < 16; i++) grid[i] = (grid[i] * 16 / n + 10) / (g + 10);
+    return { r, g, b, grid };
+  }
+  // A lit fingertip fills the frame with red.
+  const isFinger = f => f.r > 45 && f.r > 1.6 * f.g && f.r > 1.6 * f.b;
+
+  class Engine {
+    constructor() { this.reset(); }
+    reset() {
+      this.samples = []; this.recent = []; this.finger = false; this.fingerSince = 0; this.lastFinger = -9;
+      this.lastT = null; this.quietAt = 0; this.motion = 0; this.moved = false; this.clearSignal();
+    }
+    clearSignal() { this.samples = []; this.stableSince = null; this.badSince = null; this.ref = null; this.channel = 'g'; }
+
+    push(t, f) { // t in seconds
+      if (this.lastT !== null && t <= this.lastT) return;
+      if (this.lastT !== null && t - this.lastT > 0.4) { this.clearSignal(); this.recent = []; }
+      this.lastT = t; this.frame = f;
+      if (isFinger(f)) {
+        this.lastFinger = t;
+        if (!this.finger) { this.finger = true; this.fingerSince = t; this.quietAt = t + 1.2; this.moved = false; this.recent = []; this.clearSignal(); }
+      } else {
+        if (this.finger && t - this.lastFinger > 0.25) { this.finger = false; this.clearSignal(); }
+        this.recent = []; return;
+      }
+      this.recent.push({ t, f });
+      while (this.recent.length > 1 && t - this.recent[0].t > 0.35) this.recent.shift();
+      const old = this.recent[0].f;
+      const level = Math.abs(Math.log((f.r + f.g) / (old.r + old.g)));
+      let shape = 0; for (let i = 0; i < 16; i++) shape += Math.abs(f.grid[i] - old.grid[i]) / 16;
+      this.motion = Math.max(level / 0.12, shape / 0.08);
+      if (this.motion > 1) {
+        // The camera is still adjusting its brightness just after the finger lands.
+        if (t - this.fingerSince > 2) this.moved = true;
+        this.quietAt = Math.max(this.quietAt, t + 0.8); this.clearSignal();
+      }
+      if (t < this.quietAt) return;
+      this.moved = false;
+      this.samples.push({ t, r: f.r, g: f.g });
+      while (t - this.samples[0].t > WINDOW_S) this.samples.shift();
+    }
+
+    analyze() {
+      const t = this.lastT, s = this.samples, out = { state: 'missing', bpm: null, quality: 0, held: 0, wave: null, beats: [], waveStart: 0, amp: 0, r: 0 };
+      if (!this.finger) return out;
+      if (t < this.quietAt) return { ...out, state: this.moved ? 'moving' : 'settling' };
+      const span = s.length > 2 ? s[s.length - 1].t - s[0].t : 0;
+      if (span < 1.5) return { ...out, state: 'settling' };
+      const red = analyzeChannel(s, 'r'), green = analyzeChannel(s, 'g');
+      const cur = this.channel === 'g' ? green : red, alt = this.channel === 'g' ? red : green;
+      if (alt.quality > cur.quality + 0.15) this.channel = this.channel === 'g' ? 'r' : 'g';
+      const a = this.channel === 'g' ? green : red;
+      Object.assign(out, { wave: a.wave, beats: a.beats, waveStart: s[0].t, amp: a.amp, r: a.r, state: 'searching' });
+      if (span < MIN_DATA_S) return out;
+      out.quality = a.quality;
+
+      const good = a.quality >= GOOD && (this.ref === null || Math.abs(a.bpm - this.ref) <= 8);
+      if (good) {
+        this.badSince = null;
+        if (this.stableSince === null) { this.stableSince = t; this.ref = a.bpm; }
+        this.ref += (a.bpm - this.ref) * 0.05;
+      } else if (this.stableSince !== null) {
+        if (this.badSince === null) this.badSince = t;
+        // A wobble during the 10 s check restarts it. Once a number is up, allow 1 s.
+        if (t - this.stableSince < STABLE_S || t - this.badSince > 1) { this.stableSince = null; this.badSince = null; this.ref = null; }
+      }
+      if (this.stableSince !== null) {
+        out.held = Math.min(STABLE_S, t - this.stableSince);
+        out.state = out.held >= STABLE_S ? 'reading' : 'holding';
+        if (out.state === 'reading') out.bpm = Math.round(this.ref);
+      } else if (s[0].t < t - 8 && a.quality < GOOD) out.state = 'weak';
+      return out;
+    }
+  }
+  return { Engine, readFrame, isFinger, analyzeChannel, bandpass, FS, STABLE_S };
+})();
+</script>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('cam'), W = 128, H = 96;
+  const small = Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const px = small.getContext('2d', { willReadFrequently: true });
+  const engine = new PulseDSP.Engine();
+  let stream = null, session = 0, torch = false, wake = null, last = null, lastAnalysis = 0, waveClock = 0, clock, fps = 0, scale = 0.005;
+
+  const TEXT = {
+    missing: ['No finger detected', 'Cover the back camera and flash with one fingertip. The small preview should turn solid red.'],
+    moving: ['Your finger is moving', 'Rest your hand on something and press lightly. The check starts over once you are still.'],
+    settling: ['Finger found', 'Hold still while the camera adjusts.'],
+    searching: ['Looking for your pulse', 'Keep still, with light pressure.'],
+    weak: ['Signal is too weak', 'Try pressing more lightly, shift your fingertip a little, or warm up your hands.'],
+    holding: ['Pulse found, checking it is steady', ''],
+    reading: ['Reading your pulse', 'Stay still to keep it accurate.'],
+    dark: ['Too dark to read', 'Point the camera at a brighter light with your finger still over it.']
+  };
+  let shown = '';
+  function say(title, hint) {
+    if (shown === title + hint) return; shown = title + hint;
+    $('statusTitle').textContent = title; $('statusHint').textContent = hint;
+  }
+  function showQuality(q, active) {
+    const n = !active ? 0 : q >= 0.8 ? 4 : q >= 0.5 ? 3 : q >= 0.25 ? 2 : 1;
+    $('qBars').dataset.n = n; $('qWord').textContent = ['None', 'Poor', 'Fair', 'Good', 'Excellent'][n];
+  }
+  function showBpm(bpm) { $('bpm').textContent = bpm ?? '--'; $('bpm').classList.toggle('empty', bpm == null); }
+  const showHold = s => { $('hold').firstElementChild.style.transform = `scaleX(${s / PulseDSP.STABLE_S})`; };
+
+  // Prefer the camera's own frame timestamps. Fall back to arrival time if they misbehave.
+  function makeClock() {
+    let source = null, prev = null;
+    return (now, meta) => {
+      const from = { capture: meta?.captureTime / 1000, media: meta?.mediaTime, arrival: now / 1000 };
+      if (!source) source = from.capture > 0 ? 'capture' : from.media > 0 ? 'media' : 'arrival';
+      if (prev && source !== 'arrival') {
+        const drift = (from[source] - prev.v) - (now / 1000 - prev.n);
+        if (!(Math.abs(drift) < 0.25)) { source = 'arrival'; prev = null; engine.reset(); }
+      }
+      prev ??= { v: from[source], n: now / 1000 };
+      clock.source = source;
+      return from[source];
+    };
+  }
+
+  function onFrame(now, meta) {
+    px.drawImage(video, 0, 0, W, H);
+    const f = PulseDSP.readFrame(px.getImageData(0, 0, W, H).data, W, H), t = clock(now, meta), before = engine.lastT;
+    if (before !== null && t > before) fps += (1 / (t - before) - fps) * 0.05;
+    engine.push(t, f);
+    if (now - lastAnalysis < 100) return;
+    lastAnalysis = now; last = engine.analyze(); last.t = engine.lastT; waveClock = performance.now();
+    let state = last.state;
+    if (state === 'missing' && !torch && f.r <= 45 && f.r >= f.g) state = 'dark';
+    const [title, hint] = TEXT[state];
+    say(title, state === 'holding' ? 'Your BPM appears after 10 steady seconds.' : hint);
+    showBpm(last.bpm); showHold(last.held); showQuality(last.quality, !!last.wave);
+    if ($('details').parentElement.open) $('details').textContent =
+      `red ${f.r.toFixed(1)}  green ${f.g.toFixed(1)}  blue ${f.b.toFixed(1)}\nframes/s ${fps.toFixed(1)}  clock ${clock.source}\n` +
+      `flash ${torch ? 'on' : 'off'}  channel ${engine.channel === 'g' ? 'green' : 'red'}\n` +
+      `movement ${engine.motion.toFixed(2)} (limit 1)\npulse strength ${(last.amp * 100).toFixed(3)}%  rhythm match ${last.r.toFixed(2)}\nquality ${last.quality.toFixed(2)} (needs 0.50)`;
+  }
+
+  function pump(id) {
+    if (video.requestVideoFrameCallback) {
+      const next = (now, meta) => { if (id !== session) return; onFrame(now, meta); video.requestVideoFrameCallback(next); };
+      video.requestVideoFrameCallback(next);
+    } else {
+      let seen = -1;
+      const next = now => { if (id !== session) return; if (video.currentTime !== seen) { seen = video.currentTime; onFrame(now); } requestAnimationFrame(next); };
+      requestAnimationFrame(next);
+    }
+  }
+
+  const wave = $('wave'), ctx = wave.getContext('2d');
+  function draw() {
+    const d = window.devicePixelRatio || 1, w = wave.clientWidth, h = wave.clientHeight;
+    if (wave.width !== Math.round(w * d) || wave.height !== Math.round(h * d)) { wave.width = Math.round(w * d); wave.height = Math.round(h * d); }
+    ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, w, h); ctx.lineJoin = ctx.lineCap = 'round';
+    if (!stream || !last?.wave) { ctx.strokeStyle = '#5c2330'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke(); }
+    else {
+      const x = last.wave, SPAN = 5, DELAY = 0.35, FS = PulseDSP.FS; // the newest 0.35 s is still settling in the filter
+      const end = last.t + Math.min(0.15, (performance.now() - waveClock) / 1000) - DELAY;
+      const toX = i => w - (end - (last.waveStart + i / FS)) * w / SPAN;
+      let peak = 0.001; for (let i = Math.max(0, x.length - SPAN * FS); i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
+      scale += (peak - scale) * 0.08;
+      const toY = v => h / 2 - Math.max(-1.2, Math.min(1.2, v / scale)) * h * 0.36;
+      ctx.strokeStyle = '#ff6a5b'; ctx.lineWidth = 3; ctx.beginPath();
+      for (let i = 0; i < x.length; i++) i ? ctx.lineTo(toX(i), toY(x[i])) : ctx.moveTo(toX(i), toY(x[i]));
+      ctx.stroke();
+      if (last.quality >= 0.5) { ctx.fillStyle = '#ffece8'; for (const b of last.beats) { ctx.beginPath(); ctx.arc(toX(b.i), toY(b.h), 4.5, 0, 7); ctx.fill(); } }
+    }
+    if (stream) requestAnimationFrame(draw);
+  }
+
+  const constraints = extra => ({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, ...extra } });
+  async function openCamera() {
+    let s = await navigator.mediaDevices.getUserMedia(constraints({ facingMode: { ideal: 'environment' } }));
+    // Combined lenses can switch mid-reading when something is this close. Use the main one alone if we can.
+    try {
+      const label = s.getVideoTracks()[0].label, plain = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'videoinput' && d.label === 'Back Camera');
+      if (plain && label !== 'Back Camera') {
+        s.getTracks().forEach(t => t.stop());
+        try { s = await navigator.mediaDevices.getUserMedia(constraints({ deviceId: { exact: plain.deviceId } })); }
+        catch { s = await navigator.mediaDevices.getUserMedia(constraints({ facingMode: { ideal: 'environment' } })); }
+      }
+    } catch (e) { if (s.getVideoTracks()[0].readyState === 'ended') throw e; }
+    return s;
+  }
+  async function lightOn(track) {
+    for (let i = 0; i < 3; i++) {
+      if (track.getCapabilities?.().torch) {
+        try { await track.applyConstraints({ advanced: [{ torch: true }] }); if (track.getSettings().torch !== false) return true; } catch {}
+      }
+      await new Promise(r => setTimeout(r, 300)); // Safari can report the flash slightly late
+    }
+    return false;
+  }
+
+  function stop(title = 'Stopped', hint = 'Tap Start to measure again.') {
+    session++;
+    stream?.getTracks().forEach(t => t.stop()); // also turns the flash off
+    stream = null; video.srcObject = null; torch = false; last = null; engine.reset(); draw();
+    wake?.release?.().catch(() => {}); wake = null;
+    showBpm(null); showHold(0); showQuality(0, false); say(title, hint);
+    $('light').hidden = true; $('go').textContent = 'Start'; $('go').classList.remove('running'); $('go').disabled = false;
+  }
+
+  async function start() {
+    const id = ++session, stale = s => { if (id === session) return false; s?.getTracks().forEach(t => t.stop()); return true; };
+    if (!navigator.mediaDevices?.getUserMedia) return stop('Camera not available', 'Open this page in Safari using its https:// address.');
+    $('go').disabled = true; say('Waiting for the camera', 'Tap Allow when Safari asks.');
+    try {
+      const s = await openCamera(); if (stale(s)) return;
+      stream = s; video.srcObject = s; await video.play(); if (stale(s)) return;
+      const track = s.getVideoTracks()[0];
+      track.addEventListener('ended', () => { if (id === session) stop('The camera stopped', 'Another app may be using it. Tap Start to try again.'); });
+      engine.reset(); clock = makeClock(); fps = 30; lastAnalysis = 0;
+      $('go').textContent = 'Stop'; $('go').classList.add('running'); $('go').disabled = false;
+      say(...TEXT.missing); pump(id); draw();
+      navigator.wakeLock?.request('screen').then(l => { if (id === session) wake = l; else l.release(); }).catch(() => {});
+      const lit = await lightOn(track); if (stale(s)) return;
+      torch = lit; $('light').hidden = lit;
+    } catch (e) {
+      if (id !== session) return;
+      const why = {
+        NotAllowedError: ['Camera access is off', 'Tap the page menu in the Safari address bar, open Website Settings, set Camera to Allow, then tap Start.'],
+        NotFoundError: ['No camera found', 'Open this page on your iPhone.'],
+        NotReadableError: ['The camera is busy', 'Close other apps that use the camera, then tap Start.']
+      }[e.name] || ['The camera did not start', 'Reload the page and try again.'];
+      stop(...why);
+    }
+  }
+  $('go').addEventListener('click', () => stream ? stop() : start());
+  document.addEventListener('visibilitychange', () => { if (document.hidden && stream) stop('Paused', 'You left the page, so the camera was turned off. Tap Start to measure again.'); });
+  addEventListener('resize', () => { if (!stream) draw(); });
+  draw();
+})();
+</script>
+</body>
+</html>
